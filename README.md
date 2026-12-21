@@ -24,6 +24,8 @@ The classroom and profile APIs use the Next.js Node runtime. For a local Cloudfl
 
 Run `npm run deploy:cloudflare` with Wrangler authenticated to the Bidayaat Cloudflare account. OpenNext packages the site and API routes into the `bidayaat` Worker. The `BIDAYAAT_DATA` binding stores real classroom data, isolated preview classrooms, and profiles in SQLite-backed Durable Objects. Local `.data/` files stay on the local server.
 
+Pull requests to `master` must pass the `validate` GitHub Actions check before merging. Merges to `master` then trigger the connected Cloudflare Worker build and deployment.
+
 The existing Pages project serves `https://bidayaat.qa` and forwards requests to that Worker through a service binding. Deploy the Pages function when its code or binding changes.
 
 ```sh
