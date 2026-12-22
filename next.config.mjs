@@ -1,3 +1,6 @@
+import {join} from 'node:path';
+import {prepareReleaseAssets} from './lib/release-assets.mjs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   trailingSlash: true,
@@ -8,4 +11,13 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+export default function config(phase) {
+  return {
+    ...nextConfig,
+    env: {
+      NEXT_PUBLIC_BIDAYAAT_ASSET_ROOT: phase === 'phase-production-build'
+        ? prepareReleaseAssets(join(process.cwd(), 'public'))
+        : '',
+    },
+  };
+}
