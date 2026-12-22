@@ -28,9 +28,9 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <link rel="modulepreload" href="/bidayaat-app.js" />
-        <script async src="/startup.js" />
-        <script src="/theme.js" />
+        <link rel="modulepreload" href={(process.env.NEXT_PUBLIC_BIDAYAAT_ASSET_ROOT || '') + '/bidayaat-app.js'} />
+        <script async src={(process.env.NEXT_PUBLIC_BIDAYAAT_ASSET_ROOT || '') + '/startup.js'} />
+        <script src={(process.env.NEXT_PUBLIC_BIDAYAAT_ASSET_ROOT || '') + '/theme.js'} />
         <link rel="preconnect" href="https://esm.sh" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

@@ -12,7 +12,7 @@ export default function AdminPage() {
       <div id="app">
         <AppLoading />
       </div>
-      <Script src="/bidayaat-app.js" type="module" strategy="afterInteractive" />
+      <Script src={(process.env.NEXT_PUBLIC_BIDAYAAT_ASSET_ROOT || '') + '/bidayaat-app.js'} type="module" strategy="afterInteractive" />
     </>
   );
 }
