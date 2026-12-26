@@ -1,4 +1,4 @@
-const views = new Set(['profile', 'classrooms', 'investment', 'market', 'login', 'email-link', 'admin', 'demo-signup', 'reveal', 'level', 'path', 'case', 'join', 'educator', 'content']);
+const views = new Set(['profile', 'classrooms', 'investment', 'market', 'login', 'email-link', 'admin', 'demo-signup', 'finish-signup', 'reveal', 'level', 'path', 'case', 'join', 'educator', 'content']);
 
 const guestViews = new Set(['landing', 'login', 'demo-signup', 'hook', 'investment', 'level', 'educator', 'classrooms']);
 
@@ -39,4 +39,4 @@ export function emailReturnDestination(url) {
 }
 
 // Preview query parameters never unlock student practice or trading.
-export function requiresAccount(view){return ['profile','path','case','market','reveal','content'].includes(view);}
+export function requiresAccount(view){return ['finish-signup','profile','path','case','market','reveal','content'].includes(view);}

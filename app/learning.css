@@ -786,3 +786,5 @@ body::before { content: ''; position: fixed; z-index: -1; inset: 0; pointer-even
  .workspace .profile-page .profile-form-footer>div{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
  .workspace .profile-page .profile-form-footer .btn{padding-inline:8px}
 }
+
+.level-choice-card [data-setup-error]:empty { display: none; }

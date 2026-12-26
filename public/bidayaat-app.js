@@ -17,7 +17,8 @@ import {joinPhone} from './country-codes.js';
 import {themeToggleMarkup} from './theme-toggle.js';
 import {profileRequest,renderProfile,avatarMarkup,prepareProfilePhoto} from './profile.js';
 import {appLoadingMarkup} from './app-loading.js';
-import {learningLevels, clampLevel, difficultyFor, learningLevelLabel} from './learning-levels.js';
+import {clampLevel, difficultyFor, learningLevelLabel} from './learning-levels.js';
+import {persistStartingLevel,restoreStartingLevel} from './starting-level.js';
 
 import { investmentOutcomes, nextInvestmentOutcome } from './investment-outcomes.js';
 import { createLandingMarket, bindLandingMarket, challengeResult, nextStory } from './landing-market.js';
@@ -51,8 +52,9 @@ const supabaseReady = import('https://esm.sh/@supabase/supabase-js@2').then(({cr
   console.warn('Supabase client unavailable; student and educator previews remain available.', error);
 });
 
-const state = {caseFeedback:'',investmentDay:null,investmentOutcome:0,investmentCompany:'',screen:'landing',authMode:'login',passwordSignIn:false,user:null,session:null,profile:null,membership:null,institution:null,role:null,canEditContent:false,cases:seedCases,progress:[],learner:{},surprise:null,surpriseRound:[],selectedChoice:'',activeCase:null,authError:'',authNotice:'',demo:false,toastTimer:0,codes:[],roster:[],editorCase:null,editorOpen:false,adminDirectory:[],adminDirectoryError:'',adminInstitutions:[],adminInstitutionError:'',adminInstitutionNotice:'',signupInstitutions:[],signupInstitutionsLoaded:false,signupInstitutionsLoading:false,signupInstitutionsError:'',pendingClassroomCode:''};
+const state = {caseFeedback:'',investmentDay:null,investmentOutcome:0,investmentCompany:'',screen:'landing',authMode:'login',passwordSignIn:false,user:null,session:null,profile:null,membership:null,institution:null,role:null,canEditContent:false,cases:seedCases,progress:[],learner:{},surprise:null,surpriseRound:[],selectedChoice:'',activeCase:null,authError:'',authNotice:'',demo:false,toastTimer:0,codes:[],roster:[],editorCase:null,editorOpen:false,adminDirectory:[],adminDirectoryError:'',adminInstitutions:[],adminInstitutionError:'',adminInstitutionNotice:'',pendingClassroomCode:''};
 let cloudLoading=false, cloudLoadedUserId='';
+let signupDraftUser='',savingSetup=false;
 let emailReturn = '';
 let emailCode = null;
 let accountProfile=null,profileDraft=null,profileLoadError='',profileDirectoryPending=false,profilePhotoVersion=0,profilePhotoBusy=false;
@@ -501,48 +503,47 @@ function selectLevel(value){
  $('.level-skills-slot').innerHTML=renderLevelSkills(familiarity);
  const slider=$('#familiarity');slider.value=familiarity;slider.setAttribute('aria-valuetext',learningLevelLabel(familiarity));slider.style.setProperty('--level-fill',((familiarity-1)/9*100)+'%');
  if(state.session)$('[data-action="save-level"]').textContent='Open Level '+familiarity;
-}
-async function ensureSignupInstitutions(){
- if(state.signupInstitutionsLoaded||state.signupInstitutionsLoading||state.signupInstitutionsError)return;
- state.signupInstitutionsLoading=true;state.signupInstitutionsError='';
- try{
-  await supabaseReady;if(!supabase)throw new Error('Institution choices could not load. Please refresh and try again.');
-  const {data,error}=await supabase.rpc('bidayaat_signup_institution_options');if(error)throw error;
-  state.signupInstitutions=data||[];state.signupInstitutionsLoaded=true;
- }catch(error){state.signupInstitutionsError=error.message||'Institution choices could not load.';}
- finally{
-  state.signupInstitutionsLoading=false;
-  if(state.screen==='finish-signup')finishSignupView();
- }
+ if(state.screen==='finish-signup')sessionStorage.setItem('bidayaat-setup-level:'+state.session.user.id,String(familiarity));
 }
 function finishSignupView(){
- const choices=state.signupInstitutions.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
- shell(`<section class="auth-shell"><div class="auth-panel"><p class="eyebrow">3 of 3 · Learning preferences</p><h1>Where should we start?</h1>
- <form data-form="preferences">
- <div class="field"><label for="signup-institution">School or institution</label>
- <select id="signup-institution" name="institution" required><option value="">Choose your institution</option>${choices}<option value="independent">I’m learning independently</option></select></div>
- ${state.signupInstitutionsError?'<button type="button" class="btn" data-action="retry-institution-list">Reload institution list</button>':''}
- <div class="field"><label for="start-level">Starting experience</label><select name="level" id="start-level">${learningLevels.map(l=>`<option value="${l.number}" ${l.number===clampLevel(sessionStorage.getItem(LEVEL_INTENT)||state.learner?.familiarity||1)?'selected':''}>${l.number} · ${esc(l.title)}</option>`).join('')}</select></div>
- <p role="alert" class="form-error"></p><button class="btn btn-primary" ${state.signupInstitutionsLoading?'disabled':''}>Continue</button></form></div></section>`);
+ const user=state.session.user;
+ if(signupDraftUser!==user.id){
+  signupDraftUser=user.id;
+  const familiarity=clampLevel(sessionStorage.getItem('bidayaat-setup-level:'+user.id)||sessionStorage.getItem(LEVEL_INTENT)||user.user_metadata?.bidayaat_onboarding?.familiarity||1);
+  state.learner={familiarity,level:levelFor(familiarity)};
+ }
+ shell(renderLevelPicker({level:selectedLearningLevel(),signed:true,setup:true,busy:savingSetup}));
 }
-async function savePreferences(form){
- const button=form.querySelector('.btn-primary');
- if(button.disabled)return;
- button.disabled=true;
- const fields=new FormData(form),institution=fields.get('institution'),familiarity=clampLevel(fields.get('level'));
+async function saveSignupLevel(){
+ if(savingSetup||!state.session?.user)return;
+ const user=state.session.user,familiarity=clampLevel($('#familiarity')?.value||selectedLearningLevel());
+ savingSetup=true;
+ const button=$('[data-action="save-level"]'),slider=$('#familiarity');
+ button.disabled=true;button.textContent='Saving…';button.setAttribute('aria-busy','true');slider.disabled=true;
+ $('[data-setup-error]').textContent='';
  try{
-  const id=state.session.user.id;
-  const saved=await supabase.from('bidayaat_learner_state').upsert({user_id:id,familiarity,level:levelFor(familiarity)},{onConflict:'user_id'});
-  if(saved.error)throw saved.error;
-  const result=await supabase.auth.updateUser({data:{bidayaat_signup_institution_id:institution==='independent'?null:institution,bidayaat_setup_pending:false}});
-  if(result.error)throw result.error;
+  // Store only a learning preference in auth metadata. Enrollment and
+  // institution permissions are not required to use the independent practice app.
+  const updatedUser=await persistStartingLevel(supabase.auth,familiarity,{setup:true});
+  if(state.session?.user.id!==user.id)return;
   sessionStorage.setItem(LEVEL_INTENT,String(familiarity));
   sessionStorage.removeItem('setup-for');
-  state.session.user=result.data.user;
+  sessionStorage.removeItem('bidayaat-setup-level:'+user.id);
+  state.session.user=updatedUser;
+  signupDraftUser='';
   cloudLoadedUserId='';
   await loadCloud();
- }catch(e){form.querySelector('[role=alert]').textContent=e.message||'Could not save preferences. Try again.';}
- finally{button.disabled=false;}
+ }catch(error){
+  if(state.screen==='finish-signup'&&state.session?.user.id===user.id){
+   const feedback=$('[data-setup-error]');if(feedback)feedback.textContent='We couldn’t save your starting level. Check your connection and try again.';
+  }
+ }finally{
+  savingSetup=false;
+  if(state.screen==='finish-signup'&&state.session?.user.id===user.id){
+   const current=$('[data-action="save-level"]');if(current){current.disabled=false;current.removeAttribute('aria-busy');current.textContent='Open Level '+familiarity;}
+   const range=$('#familiarity');if(range)range.disabled=false;
+  }
+ }
 }
 function demoSignupView(){
  shell(`<section class="level-shell"><div class="container"><div class="signup-stage">
@@ -830,7 +831,8 @@ function openSection(id,heading,load,mount) {
 }
 function render() {
 
-  if(!withCurriculum&&['level','path','case','content','educator'].includes(state.screen)){
+  if(state.session&&(state.session.user.user_metadata?.bidayaat_setup_pending||state.session.user.user_metadata?.bidayaat_setup_pending!==false&&sessionStorage.getItem('setup-for')===state.session.user.id))state.screen='finish-signup';
+  if(!withCurriculum&&['finish-signup','level','path','case','content','educator'].includes(state.screen)){
     const screen=state.screen;
     return openSection('lesson-root','Opening lessons',prepareLearning,()=>{
       if(screen!==state.screen)return;
@@ -842,7 +844,6 @@ function render() {
   disposeMarket = () => {};
   disposeLandingMarket();
   disposeLandingMarket = () => {};
-  if(state.session&&sessionStorage.getItem('setup-for')===state.session.user.id)state.screen='finish-signup';
   if(!state.session&&state.screen==='finish-signup')state.screen='auth';
   if(!state.session&&requiresAccount(state.screen)&&!(state.screen==='classrooms'&&hasClassroomInvite())){state.screen='auth';}
   if(state.screen==='landing') return landing();
@@ -892,7 +893,6 @@ function screenRoute() {
 
 function paintScreen({focus = true, transition = false} = {}) {
   render();
-  if(state.screen==='finish-signup')ensureSignupInstitutions();
   queueGuidedTour(state.screen);
   if (transition) $('main')?.classList.add('screen-enter');
   if (focus) {
@@ -963,6 +963,7 @@ async function restoreLocation(initial=false){
  if(view==='join')view='classrooms';
  if(view==='reveal')view='market';
  if(view==='content'&&!state.canEditContent)return show('classrooms',{replace:true});
+ if(view==='finish-signup'){return state.session?show('path',{replace:true}):show('auth',{replace:true});}
  if(view==='login'){if(state.session)return show('path',{replace:true});state.authMode='login';state.screen='auth';return paintScreen({focus:!initial});}
  if(!state.session)ensurePractice();
  if(!state.session && requiresAccount(view)&&!(view==='classrooms'&&url.searchParams.get('classroom'))){sessionStorage.setItem(AUTH_RETURN,JSON.stringify({view,item}));return show('auth',{replace:true});}
@@ -1008,10 +1009,9 @@ async function currentSession() {
 async function loadCloud(restore = false) {
   if(!supabase || !state.session?.user || cloudLoading) return;
   const loadingUser=state.session.user.id;
-  if(state.session.user.user_metadata?.bidayaat_setup_pending||sessionStorage.getItem('setup-for')===loadingUser){
+  if(state.session.user.user_metadata?.bidayaat_setup_pending||state.session.user.user_metadata?.bidayaat_setup_pending!==false&&sessionStorage.getItem('setup-for')===loadingUser){
     sessionStorage.setItem('setup-for',loadingUser);
-    state.screen='finish-signup';
-    return paintScreen({focus:true});
+    return show('finish-signup',{replace:true});
   }
   if(cloudLoadedUserId===loadingUser && state.role)return;
   cloudLoading=true;
@@ -1042,7 +1042,10 @@ async function loadCloudData(){
  accountProfile=null;profileDraft=null;await loadAccountProfile();
  const saved=savedPractice();
 
- state.learner=saved?.learner||remote.data||{familiarity:1,level:'beginner'};const chosen=sessionStorage.getItem(LEVEL_INTENT);if(chosen){const familiarity=clampLevel(chosen);state.learner={...state.learner,familiarity,level:levelFor(familiarity)};sessionStorage.removeItem(LEVEL_INTENT);}state.progress=saved?.progress||[];state.cases=withCurriculum?.([])||seedCases;
+ const chosen=sessionStorage.getItem(LEVEL_INTENT);
+ state.learner=restoreStartingLevel({saved:saved?.learner,remote:remote.data,metadata:state.user.user_metadata,intent:chosen});
+ if(chosen)sessionStorage.removeItem(LEVEL_INTENT);
+ state.progress=saved?.progress||[];state.cases=withCurriculum?.([])||seedCases;
  // Preserve completion recorded by the previous local curriculum implementation.
  for(const item of curriculumCases){if(state.progress.some(p=>p.case_slug===item.slug))continue;try{const p=JSON.parse(localStorage.getItem(`bidayaat-case-${state.user.id}-${item.slug}`)||'null');if(p?.is_completed)state.progress.push(p);}catch{}}
  savePractice();
@@ -1101,7 +1104,7 @@ async function submitAdminInstitution(form){
  const input=form.elements.namedItem('name'),button=form.querySelector('[type=submit]');state.adminInstitutionError='';state.adminInstitutionNotice='';button.disabled=true;
  try{
   const {error}=await supabase.rpc('bidayaat_admin_add_signup_institution',{p_name:input.value.trim()});if(error)throw error;
-  await refreshAdminInstitutions();state.adminInstitutionNotice=`${input.value.trim()} added to signup.`;state.signupInstitutions=state.adminInstitutions;state.signupInstitutionsLoaded=true;render();
+  await refreshAdminInstitutions();state.adminInstitutionNotice=`${input.value.trim()} added.`;render();
  }catch(error){state.adminInstitutionError=error.message||'The institution could not be added.';render();$('#admin-institution-name')?.focus();}
  finally{if(button.isConnected)button.disabled=false;}
 }
@@ -1252,7 +1255,7 @@ async function submitEmailCode(form, resend) {
     const {data,error} = await supabase.auth.verifyOtp({email,token:field.value.trim(),type:'email'});
     if (error) throw error;
     if (!data.session?.user) throw new Error('Could not start a signed-in session.');
-    if(password)sessionStorage.setItem('setup-for',data.session.user.id);
+    if(password&&data.session.user.user_metadata?.bidayaat_setup_pending!==false)sessionStorage.setItem('setup-for',data.session.user.id);
     emailCode = null;
     if (screen === 'admin') {
       await finishAdminSignIn(data.session);
@@ -1300,7 +1303,7 @@ async function joinInstitution(form) {
 }
 async function updateLearner(values){
  state.learner={...state.learner,...values};savePractice();
- if(state.session&&supabase){const {familiarity,level}=state.learner;supabase.from('bidayaat_learner_state').upsert({user_id:state.user.id,familiarity,level},{onConflict:'user_id'}).then(()=>{}).catch(()=>{});}
+ if(state.session&&supabase){const {familiarity}=state.learner;try{await persistStartingLevel(supabase.auth,familiarity);}catch{toast('Starting level saved on this device. Account sync is unavailable.');}}
 }
 async function markCaseComplete(item,choice,userId){
  if(!userId||state.session?.user.id!==userId)return 0;
@@ -1450,7 +1453,7 @@ app.addEventListener('click',async event=>{
     }
     if(action==='next-level'){return levelSave(value);}
     if(action==='review-level'){$('.path-library')?.scrollIntoView({behavior:'smooth',block:'start'});return;}
-    if(action==='save-level'){return levelSave()}
+    if(action==='save-level'){return state.screen==='finish-signup'?saveSignupLevel():levelSave()}
     if(action==='change-level'){
       const name = $('#demo-signup-name');
       if (state.demo && name) {
@@ -1500,7 +1503,6 @@ app.addEventListener('click',async event=>{
     }
     if(action==='next-case'){if(value)return openCase(value);return show('path')}
     if(action==='educator'){if(state.role==='student'){toast('This view is for school staff.');return}return show('educator')}
-  if(action==='retry-institution-list'){state.signupInstitutionsLoaded=false;state.signupInstitutionsError='';return ensureSignupInstitutions()}
   if(action==='admin-users'){if(state.role!=='content_admin'){toast('Administrator access required.');return}return show('admin-users')}
     if(action==='content'){if(!state.demo&&!state.canEditContent){toast('Content editor access is managed by Bidayaat.');return}state.editorCase=null;state.editorOpen=false;return show('content')}
     if(action==='upload-case'){
@@ -1517,7 +1519,6 @@ app.addEventListener('click',async event=>{
 app.addEventListener('submit',event=>{
   if(event.defaultPrevented)return;
   const form=event.target.closest('[data-form]');if(!form)return;event.preventDefault();
-  if(form.dataset.form==='preferences')return savePreferences(form);
   if (state.session && form.dataset.form === 'demo-signup') return show(workspace(), {replace:true});
   if(form.dataset.form==='demo-signup')return requestEmailCode(form);
   if(form.dataset.form==='admin-institution')return submitAdminInstitution(form);
