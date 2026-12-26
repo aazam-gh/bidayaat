@@ -51,7 +51,7 @@ createServer(async(req,res)=>{
       return send(JSON.stringify(result));
      }
      const learner=req.headers.authorization==='Bearer local-learner';
-     const teacher=!!req.headers.authorization&&!learner;
+     const teacher=!!req.headers.authorization;
      const actor=learner?{id:'learner',name:'QA Student',space:'accounts'}:{id:teacher?'qa':'guest',name:teacher?'Test Teacher':'Guest',isGuest:!teacher,space:'accounts'};
      return send(JSON.stringify({...classroomCommand(db,actor,cmd),canTeach:teacher}));
     }catch(error){res.statusCode=409;return send(JSON.stringify({error:error.message}));}

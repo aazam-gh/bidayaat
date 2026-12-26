@@ -6,9 +6,9 @@ export function createClient(){
  return {from:()=>query,rpc:async()=>({data:[]}),auth:{
   getSession:async()=>({data:{session:new URLSearchParams(location.search).has('student')?session:null}}),
   onAuthStateChange:()=>{},
-  signInWithOtp:async()=>({}),
+  signInWithOtp:async({options}={})=>{Object.assign(user.user_metadata,options?.data);return {};},
   verifyOtp:async({token})=>token==='123456'?{data:{session}}:{error:{code:'otp_expired'}},
   signInWithPassword:async({password})=>password==='fixture-only'?{data:{session}}:{error:{message:'Invalid credentials'}},
-  updateUser:async({data})=>{Object.assign(user.user_metadata,data);return {data:{user}};}
+  updateUser:async({data})=>{if(data?.bidayaat_setup_pending===false&&sessionStorage.getItem('qa-fail-starting-level')){sessionStorage.removeItem('qa-fail-starting-level');return {error:new Error('fixture failure')};}Object.assign(user.user_metadata,data);return {data:{user}};}
  }};
 }
