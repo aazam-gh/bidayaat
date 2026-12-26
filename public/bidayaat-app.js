@@ -532,8 +532,9 @@ async function savePreferences(form){
  const fields=new FormData(form),institution=fields.get('institution'),familiarity=clampLevel(fields.get('level'));
  try{
   const id=state.session.user.id;
-  const saved=await supabase.from('bidayaat_learner_state').upsert({user_id:id,familiarity,level:levelFor(familiarity)},{onConflict:'user_id'});
-  if(saved.error)throw saved.error;
+  // Account setup is not learner enrollment. This table restricts inserts to
+  // the enrollment RPC, which also validates the opening challenge and
+  // institution status. Writing a partial row here fails RLS for new users.
   const result=await supabase.auth.updateUser({data:{bidayaat_signup_institution_id:institution==='independent'?null:institution,bidayaat_setup_pending:false}});
   if(result.error)throw result.error;
   sessionStorage.setItem(LEVEL_INTENT,String(familiarity));
